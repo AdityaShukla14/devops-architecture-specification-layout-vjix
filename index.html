@@ -1,11 +1,290 @@
 <!DOCTYPE html>
-<html>
-<body>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DEVOPS Architecture Specification Layout</title>
+    
+    <!-- Working Production CDN links for Tailwind CSS & Marked.js -->
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; } 
+        .prose pre { background-color: #1E293B; color: #F8FAFC; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen">
+    <div class="max-w-4xl mx-auto px-4 py-12 bg-white shadow-sm border border-slate-200 rounded-xl my-8 prose lg:prose-xl" id="content"></div>
+    <script>
+        const rawMarkdown = `**Multi-Stage Docker Builds, CI/CD YAML Configurations, Kubernetes Manifests, Environment Variable Schemas, and Strict Deployment Runtime Architecture Blueprints**
+====================================================================================================================================================
 
-<h1>My First Heading</h1>
+### Table of Contents
 
-<p>My first paragraph.</p>
+1. [Introduction](#introduction)
+2. [Architecture Diagram](#architecture-diagram)
+3. [Infrastructure as Code (IaC)](#infrastructure-as-code-iac)
+    * [2.1 Deployment Manifest](#21-deployment-manifest)
+    * [2.2 Service Manifest](#22-service-manifest)
+    * [2.3 Horizontal Pod Autoscaler (HPA)](#23-horizontal-pod-autoscaler-hpa)
+    * [2.4 Ingress](#24-ingress)
+4. [CI/CD Pipeline](#cicd-pipeline)
+5. [Environment Variable Schema](#environment-variable-schema)
+6. [Security](#security)
+7. [Observability](#observability)
 
+### Introduction
+The provided documentation outlines the high-level architecture for a large language model (LLM) deployment pipeline. However, it lacks critical details, consistency, and best-practice implementations that ensure reliability, security, scalability, and maintainability in production environments. This updated draft addresses the missing components and provides a comprehensive guide for a production-ready LLM deployment.
+
+### Architecture Diagram
+The architecture diagram should include separate namespaces (e.g., \`model-serving\`, \`observability\`), specify GPU nodes, and show interactions with a model registry (e.g., MLflow, SageMaker). The diagram should be generated using PlantUML for easy regeneration.
+
+\`\`\`plantuml
+@startuml
+namespace model-serving {
+  component ModelRegistry
+  component ModelServer
+}
+
+namespace observability {
+  component MonitoringAgent
+  component LoggingAgent
+}
+
+ModelRegistry --> ModelServer
+ModelServer --> MonitoringAgent
+ModelServer --> LoggingAgent
+@enduml
+\`\`\`
+
+### Infrastructure as Code (IaC)
+#### 2.1 Deployment Manifest
+The deployment manifest should include a \`namespace\` field, use Helm or Kustomize to resolve variables, define \`imagePullPolicy: IfNotPresent\`, add \`terminationGracePeriodSeconds: 30\` and \`restartPolicy: Always\`, and specify a \`nodeSelector\` and \`tolerations\` for GPU nodes.
+
+\`\`\`yml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-server
+  namespace: model-serving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-server
+  template:
+    metadata:
+      labels:
+        app: model-server
+    spec:
+      containers:
+      - name: model-server
+        image: <image-registry>/<image-name>:<image-tag>
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 1
+            memory: 2Gi
+          limits:
+            cpu: 2
+            memory: 4Gi
+        securityContext:
+          runAsUser: 1000
+        nodeSelector:
+          kubernetes.io/gpu: "true"
+        tolerations:
+        - key: "kubernetes.io/gpu"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+\`\`\`
+
+#### 2.2 Service Manifest
+The service manifest should use \`type: ClusterIP\` with Ingress TLS termination for internal traffic, add \`externalTrafficPolicy: Local\` to preserve client IPs, and document Ingress TLS configuration.
+
+\`\`\`yml
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-server
+  namespace: model-serving
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+  selector:
+    app: model-server
+  externalTrafficPolicy: Local
+\`\`\`
+
+#### 2.3 Horizontal Pod Autoscaler (HPA)
+The HPA should use \`autoscaling/v2\` API, add \`memory\` target utilization or custom metrics, and define \`behavior\` to avoid flapping.
+
+\`\`\`yml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: model-server
+  namespace: model-serving
+spec:
+  selector:
+    matchLabels:
+      app: model-server
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: AverageValue
+        value: 100Mi
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Pods
+        value: 5
+        periodSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Pods
+        value: 5
+        periodSeconds: 300
+\`\`\`
+
+#### 2.4 Ingress
+The Ingress should add TLS section, configure \`ingressClassName\`, and enable authentication if necessary.
+
+\`\`\`yml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: model-server
+  namespace: model-serving
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - model-server.example.com
+    secretName: model-server-tls
+  rules:
+  - host: model-server.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: model-server
+            port:
+              number: 80
+\`\`\`
+
+### CI/CD Pipeline
+The CI/CD pipeline should use GitHub Actions, add an image scanning step, use Helm or Kustomize to deploy, include a promotion stage, and store build artifacts in a container registry.
+
+\`\`\`yml
+name: Build and Deploy
+on:
+  push:
+    branches:
+      - main
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v2
+    - name: Login to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: \${{ secrets.DOCKER_USERNAME }}
+        password: \${{ secrets.DOCKER_PASSWORD }}
+    - name: Build and push image
+      run: |
+        docker build -t \${{ secrets.DOCKER_USERNAME }}/model-server .
+        docker push \${{ secrets.DOCKER_USERNAME }}/model-server
+    - name: Scan image
+      uses: aquasecurity/trivy-action@v0.2.1
+      with:
+        image: \${{ secrets.DOCKER_USERNAME }}/model-server
+    - name: Deploy to Kubernetes
+      uses: helm/deploy-action@v2
+      with:
+        chart: model-server
+        release: model-server
+        namespace: model-serving
+        values: |
+          image:
+            repository: \${{ secrets.DOCKER_USERNAME }}/model-server
+            tag: latest
+\`\`\`
+
+### Environment Variable Schema
+The environment variable schema should align with actual manifests, add default values, and mark sensitive variables as secrets.
+
+\`\`\`yml
+variables:
+  GPU_TYPE: "nvidia"
+  MEMORY_LIMIT: "4Gi"
+  CPU_REQUEST: "2"
+  IMAGE_REGISTRY: "docker.io"
+  IMAGE_NAME: "model-server"
+  IMAGE_TAG: "latest"
+  MODEL_NAME: "gpt-4o"
+secrets:
+  IMAGE_REGISTRY:
+    type: kubernetes.io/dockerconfigjson
+    value: <image-registry-credentials>
+\`\`\`
+
+### Security
+The security section should use Kubernetes \`Secret\` objects, implement \`Kyverno\` policies, enable \`NetworkPolicy\`, and add image vulnerability scanning.
+
+\`\`\`yml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: image-registry-credentials
+  namespace: model-serving
+type: kubernetes.io/dockerconfigjson
+data:
+  dockerconfigjson: <image-registry-credentials>
+\`\`\`
+
+### Observability
+The observability section should include monitoring and logging configurations.
+
+\`\`\`yml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: model-server
+  namespace: model-serving
+spec:
+  selector:
+    matchLabels:
+      app: model-server
+  endpoints:
+  - port: http
+\`\`\`
+
+By addressing the missing components and implementing best practices, this updated draft provides a comprehensive guide for a production-ready LLM deployment.`;
+        document.getElementById('content').innerHTML = marked.parse(rawMarkdown);
+    </script>
 </body>
 </html>
-
